@@ -11,4 +11,5 @@ Copyright (C) 2026 Komplex Soft
   обучены на данных YODAS v3 (CC BY 3.0)
 - Узбекская модель — подготовлена совместно с kotib.ai
 - Silero VAD — https://github.com/snakers4/silero-vad (MIT)
+- Тестовые записи (не входят в репозиторий) — FLEURS, https://huggingface.co/datasets/google/fleurs (CC BY 4.0)
 - FFmpeg — вызывается отдельным процессом (LGPL/GPL, в зависимости от сборки дистрибутива)

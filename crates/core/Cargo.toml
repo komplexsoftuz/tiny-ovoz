@@ -1,0 +1,18 @@
+[package]
+name = "tiny-ovoz-core"
+description = "tiny-ovoz: декодирование аудио, определение языка и распознавание речи"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tinyasr.workspace = true
+tinylid.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
