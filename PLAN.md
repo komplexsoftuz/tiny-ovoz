@@ -9,22 +9,23 @@
 | --- | --- |
 | Язык и стек | Rust (edition 2024), axum + tokio |
 | Подключение движка | `tinyasr` и `tinylid` как git-зависимости Cargo, закреплённые на `rev = "fd5849b"` / `rev = "5fea3f0"`; обе крейты отдают `rlib`, FFI не нужен |
-| Декодирование аудио | `ffmpeg` отдельным процессом → `-f f32le -ac 1 -ar 16000` в stdout; данные только в памяти |
+| Декодирование аудио | `ffmpeg` отдельным процессом → s16le 16 кГц mono в stdout, читается потоком; байты запроса — через `memfd` (без диска, с перемоткой для m4a) |
+| Длинные записи | PCM в i16; запись длиннее 6 мин — сегменты до 5 мин с разрезом в самой длинной паузе (VAD); в f32 — только текущий сегмент |
+| Узбекская латиница | Модель пишет `ş ç ö ğ`; по умолчанию приводим к `sh ch oʻ gʻ` (параметр — отдать как есть) |
+| Определение языка | tinylid по первым 10 с речи; порог по длине речи (как в Telegram); `other` — ошибка только при ≥ 0,9; явный лидер среди uz/ru/en (≥ 90 %) — берём его; иначе `DEFAULT_LANG` |
 | CPU-работа | Отдельный пул из `WORKERS` потоков (через `spawn_blocking` + семафор); модели загружаются один раз и делятся между задачами (`Arc`) |
 | Очередь | В памяти процесса: `HashMap<JobId, Job>` + TTL 24 ч, фоновая очистка |
 | Модели | В git не кладутся; скрипт `scripts/fetch-models.sh` скачивает по ссылкам с коммита `fd5849b`, распаковывает gzip, сверяет SHA-256 из `models.sha256` |
 | Структура | Cargo workspace: `crates/core` (декод, LID, ASR, роутинг моделей), `crates/cli`, `crates/server` |
 
-Подсказка к открытому вопросу ТЗ: `models/tinylid.bin.gz` в tinyasr@`fd5849b` и
-`tinylid.bin.gz` в tinylid@`5fea3f0` — один и тот же git-блоб (`bd9fb15…`, 3 873 157 байт).
-Файл идентичен; на этапе 1 остаётся проверить, что tinylid@`5fea3f0` его загружает.
+Открытый вопрос ТЗ о совместимости `tinylid.bin` закрыт на этапе 1: файл тот же, tinylid@`5fea3f0` его загружает.
 
 ## Этап 0. Каркас репозитория (сделано)
 
 - [x] Репозиторий на GitHub, GPLv3 `LICENSE`, `NOTICE`, `README.md`, `.gitignore` для моделей
 - [x] Этот план
 
-## Этап 1. Разведка и CLI-прототип
+## Этап 1. Разведка и CLI-прототип (сделано, отчёт — [docs/stage-1.md](docs/stage-1.md))
 
 1. Изучить `include/tinyasr.h`, `src/file.rs`, `src/lib.rs` (публичный Rust-API, не только C API),
    `src/par.rs`/`tinypar.rs`; README tinylid. Записать в `docs/stage-1.md`, какие Rust-функции
@@ -39,14 +40,14 @@
      (`latn`/`mixed`/`cyrl` → `uz-Latn`/`uz-Latin-Russian`/`uz-Cyrl`), цикл `file_next`, сбор слов и таймкодов, прогресс;
    - типы ответа (serde) по схеме из ТЗ.
 5. `crates/cli`: `tiny-ovoz-cli <file> --lang uz|ru|en|auto --script latn|mixed|cyrl --beam N --paragraphs` → JSON.
-6. Замеры: RTF и пиковая RSS для beam 1 и 4 на каждом языке/письменности (скрипт `scripts/bench.sh`, `/usr/bin/time -v`).
-7. CI (GitHub Actions): `cargo fmt --check`, `clippy -D warnings`, `cargo test` (юнит-тесты без моделей; тесты с моделями — за флагом/кешем).
+6. Замеры: RTF и пиковая RSS для beam 1 и 4 на каждом языке/письменности (скрипт `scripts/bench.sh`, пик RSS — из `/proc/self/status`).
+7. CI (GitHub Actions): `cargo fmt --check`, `clippy -D warnings`, `cargo test` с моделями и записями FLEURS из кеша (`REQUIRE_MODELS=1`).
 
 **Приёмка:** CLI расшифровывает весь тестовый набор; в `docs/stage-1.md` — таблица RTF/памяти и примеры вывода
 по каждому языку и письменности; ответ по совместимости tinylid.
 
-**Риски:** публичный Rust-API tinyasr может быть беднее C API (тогда тонкая обёртка над `ffi.rs` внутри
-процесса, всё ещё без отдельной сборки C); edition 2024 требует Rust ≥ 1.85.
+Итог: всё, кроме прогона тестового набора команды (не передан; вместо него — FLEURS). Риск «Rust-API беднее C API»
+не подтвердился.
 
 ## Этап 2. HTTP-сервис
 
@@ -55,7 +56,9 @@
 2. Логика синхронно/асинхронно: аудио ≤ 120 с → 200 с результатом; длиннее → 202 + `job_id`;
    статусы `queued` / `running` (+ `progress`) / `done` / `failed`; опциональный `callback_url` (POST результата).
 3. Параллелизм: семафор на `WORKERS` (по умолчанию физические ядра / 2), `THREADS_PER_JOB` → `set_threads`;
-   переполнение очереди → `429 busy`.
+   переполнение очереди → `429 busy`. Встроенный пул tinyasr обслуживает один шаг моделей за раз: замерить свой пул
+   через `set_parallel_for` против экземпляра моделей на воркер (+46 МБ каждый).
+   Параметр `uz_latin_raw` (латиница как пишет модель), если решим оставить нормализацию по умолчанию.
 4. Ошибки JSON `{error, message}`: `bad_audio` 400, `too_long` 413, `unsupported_language` 422,
    `model_not_ready` 503, `busy` 429; плюс 401 при неверном Bearer-токене.
 5. Конфиг из env: `PORT`, `API_TOKEN`, `MODELS_DIR`, `WORKERS`, `THREADS_PER_JOB`, `DEFAULT_LANG`,

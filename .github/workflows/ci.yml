@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  REQUIRE_MODELS: "1"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Кеш моделей
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: models-${{ hashFiles('models.sha256') }}
+
+      - name: Модели (с проверкой SHA-256)
+        run: scripts/fetch-models.sh
+
+      - name: Кеш записей FLEURS
+        uses: actions/cache@v4
+        with:
+          path: testdata/fleurs
+          key: fleurs-10-${{ hashFiles('scripts/fetch-fleurs.py') }}
+
+      - name: Записи FLEURS
+        run: test -f testdata/fleurs/en.tsv || python3 -I scripts/fetch-fleurs.py 10
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --all-targets --release -- -D warnings
+
+      - name: test
+        run: cargo test --release

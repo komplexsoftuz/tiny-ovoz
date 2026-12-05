@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/komplexsoftuz/tiny-ovoz"
+
+[workspace.dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "fd5849b95a9bc7512f0c834158451aae219191fe" }
+tinylid = { git = "https://github.com/dkaraush/tinylid", rev = "5fea3f0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+# Движок без оптимизаций в debug-сборке работает в десятки раз медленнее: тесты с моделями иначе идут минутами.
+[profile.dev.package.tinyasr]
+opt-level = 3
+[profile.dev.package.tinylid]
+opt-level = 3
