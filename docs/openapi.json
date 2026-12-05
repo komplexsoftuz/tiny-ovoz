@@ -1,0 +1,598 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "tiny-ovoz",
+    "description": "Локальное распознавание речи (uz / ru / en) на tinyasr. Авторизация: `Authorization: Bearer <API_TOKEN>`.",
+    "license": {
+      "name": "GPL-3.0-or-later"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "tags": [],
+        "summary": "Процесс жив.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "tags": [],
+        "summary": "Модели загружены, сервис принимает запросы.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "ready"
+          },
+          "503": {
+            "description": "`model_not_ready`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jobs/{id}": {
+      "get": {
+        "tags": [],
+        "summary": "Состояние долгой задачи.",
+        "operationId": "job",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "job_id из ответа 202",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Состояние; при `done` — `result`, при `failed` — `error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: нет такой задачи или прошло `JOB_TTL_SEC`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "tags": [],
+        "summary": "Загруженные модели и настройки.",
+        "operationId": "models",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/transcribe": {
+      "post": {
+        "tags": [],
+        "summary": "Расшифровать запись.",
+        "description": "Запись не длиннее `SYNC_MAX_SEC` (120 с) — результат сразу (200). Длиннее — задача в очереди (202), её состояние —\nв `GET /v1/jobs/{id}`. Параметры — полями формы или в query (поле формы главнее).",
+        "operationId": "transcribe",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscribeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Результат",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcript"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Долгая запись: задача в очереди",
+            "headers": {
+              "location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "/v1/jobs/{id}"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`, `bad_audio`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_long` (дольше `MAX_DURATION_SEC`), `file_too_large` (больше `MAX_UPLOAD_MB`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unsupported_language`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`busy`: очередь полна",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`model_not_ready`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "description": "Тело ошибки.",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "`bad_request`, `bad_audio`, `unauthorized`, `not_found`, `too_long`, `file_too_large`, `unsupported_language`,\n`busy`, `model_not_ready`, `internal`.",
+            "example": "bad_audio"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "JobAccepted": {
+        "type": "object",
+        "description": "Ответ 202: запись длиннее `SYNC_MAX_SEC`, результат — в `GET /v1/jobs/{id}`.",
+        "required": [
+          "job_id",
+          "status",
+          "duration_sec"
+        ],
+        "properties": {
+          "duration_sec": {
+            "type": "number",
+            "format": "double"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          }
+        }
+      },
+      "JobStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "JobView": {
+        "type": "object",
+        "description": "Состояние задачи (тело `GET /v1/jobs/{id}` и колбэка).",
+        "required": [
+          "job_id",
+          "status",
+          "progress",
+          "duration_sec",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix-время, с.",
+            "minimum": 0
+          },
+          "duration_sec": {
+            "type": "number",
+            "format": "double"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "progress": {
+            "type": "number",
+            "format": "float",
+            "description": "0..1."
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Transcript"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          }
+        }
+      },
+      "ModelInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "file",
+          "langs"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "langs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Коды языков модели."
+          },
+          "name": {
+            "type": "string",
+            "description": "`uz` или `en-ru-uk`."
+          }
+        }
+      },
+      "ModelsResponse": {
+        "type": "object",
+        "required": [
+          "ready",
+          "tinyasr_version",
+          "models",
+          "language_id",
+          "paragraphs",
+          "workers",
+          "threads_per_job",
+          "max_duration_sec",
+          "sync_max_sec",
+          "max_upload_mb"
+        ],
+        "properties": {
+          "language_id": {
+            "type": "boolean",
+            "description": "Автоопределение языка (tinylid) доступно."
+          },
+          "max_duration_sec": {
+            "type": "number",
+            "format": "double"
+          },
+          "max_upload_mb": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            }
+          },
+          "paragraphs": {
+            "type": "boolean",
+            "description": "Абзацы (tinypar) доступны."
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "sync_max_sec": {
+            "type": "number",
+            "format": "double"
+          },
+          "threads_per_job": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tinyasr_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "workers": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TranscribeForm": {
+        "type": "object",
+        "description": "Поля формы `POST /v1/transcribe` (для документации; параметры можно передать и в query).",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "beam": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Ширина beam 1–8 (1 — жадный поиск, быстрее); по умолчанию 4.",
+            "minimum": 0
+          },
+          "callback_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Для долгой задачи: куда отправить POST с состоянием задачи по завершении (http/https)."
+          },
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Аудио: ogg/opus, mp3, m4a, wav, webm; любой sample rate и число каналов."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`auto`, `uz`, `ru`, `en`; по умолчанию `auto`."
+          },
+          "paragraphs": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Разбивка на абзацы (`\\n\\n` в `text`); по умолчанию `false`."
+          },
+          "uz_latin_raw": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Узбекская латиница как её пишет модель (`ş ç ö ğ`), без приведения к `sh ch oʻ gʻ`; по умолчанию `false`."
+          },
+          "uz_script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Письменность узбекского: `latn`, `mixed` (латиница с русскими вставками), `cyrl`; по умолчанию `cyrl`."
+          },
+          "words": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Вернуть слова с таймкодами; по умолчанию `true`."
+          }
+        }
+      },
+      "Transcript": {
+        "type": "object",
+        "description": "Результат расшифровки (тело ответа API).",
+        "required": [
+          "lang",
+          "model",
+          "duration_sec",
+          "processing_ms",
+          "text"
+        ],
+        "properties": {
+          "duration_sec": {
+            "type": "number",
+            "format": "double"
+          },
+          "lang": {
+            "type": "string",
+            "description": "Код языка, на котором распознавали (`\"uz-Latn\"`, `\"ru\"`, ...)."
+          },
+          "lang_confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "lang_detected": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Язык по tinylid (при `lang = auto`), даже если взят `DEFAULT_LANG`."
+          },
+          "model": {
+            "type": "string",
+            "description": "Модель: `uz` или `en-ru-uk`."
+          },
+          "processing_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          },
+          "words": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Word"
+            }
+          }
+        }
+      },
+      "Word": {
+        "type": "object",
+        "description": "Слово с таймкодами (секунды от начала записи, до сотых).",
+        "required": [
+          "text",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "end": {
+            "type": "number",
+            "format": "double"
+          },
+          "start": {
+            "type": "number",
+            "format": "double"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

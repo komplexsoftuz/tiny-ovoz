@@ -13,6 +13,11 @@ tinylid.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 libc.workspace = true
+utoipa = { workspace = true, optional = true }
+
+[features]
+# схемы OpenAPI для типов ответа (их использует сервер)
+openapi = ["dep:utoipa"]
 
 [dev-dependencies]
 serde_json.workspace = true

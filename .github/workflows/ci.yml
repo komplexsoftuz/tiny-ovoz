@@ -13,7 +13,7 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -25,7 +25,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Кеш моделей
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: models
           key: models-${{ hashFiles('models.sha256') }}
@@ -34,7 +34,7 @@ jobs:
         run: scripts/fetch-models.sh
 
       - name: Кеш записей FLEURS
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: testdata/fleurs
           key: fleurs-10-${{ hashFiles('scripts/fetch-fleurs.py') }}

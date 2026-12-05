@@ -123,7 +123,8 @@ fn run_ffmpeg(input: &std::ffi::OsStr, stdin: Option<&[u8]>, max_duration_sec: f
     let stderr = err_reader.join().unwrap_or_default();
     let samples = samples?;
     if !status.success() {
-        let err = String::from_utf8_lossy(&stderr);
+        // путь входа (у memfd — /proc/<pid>/fd/<n>) клиенту ни к чему
+        let err = String::from_utf8_lossy(&stderr).replace(&*input.to_string_lossy(), "input");
         let err = err.trim();
         let tail: String = err.chars().rev().take(STDERR_TAIL).collect::<Vec<_>>().into_iter().rev().collect();
         return Err(Error::BadAudio(if tail.is_empty() { format!("ffmpeg завершился с кодом {status}") } else { tail }));
@@ -268,7 +269,10 @@ mod tests {
         if !ffmpeg_available() {
             return;
         }
-        assert!(matches!(decode(Source::Bytes(b"definitely not audio"), 60.0), Err(Error::BadAudio(_))));
+        match decode(Source::Bytes(b"definitely not audio"), 60.0) {
+            Err(Error::BadAudio(m)) => assert!(!m.contains("/proc/"), "{m}"),
+            r => panic!("{r:?}"),
+        }
         assert!(matches!(decode(Source::Bytes(b""), 60.0), Err(Error::BadAudio(_))));
     }
 }

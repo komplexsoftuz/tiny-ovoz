@@ -102,6 +102,7 @@ impl Lang {
 
 /// Слово с таймкодами (секунды от начала записи, до сотых).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Word {
     pub text: String,
     pub start: f64,
@@ -148,7 +149,10 @@ pub struct AsrModel {
 }
 
 impl AsrModel {
-    /// `asr`: .tzf, `vad`: silero_vad.onnx, `para`: tinypar.tpar (все распакованные); `threads`: потоков на одну расшифровку.
+    /// `asr`: .tzf, `vad`: silero_vad.onnx, `para`: tinypar.tpar (все распакованные); `threads`: потоков на одну
+    /// расшифровку. Встроенный пул tinyasr: шаги одной расшифровки делятся на `threads` потоков; другие расшифровки
+    /// на тех же моделях в это время идут каждая в своём потоке. Общий пул rayon через `set_parallel_for` замерен
+    /// и в 2–2,5 раза медленнее (docs/stage-2.md).
     pub fn load(id: ModelId, asr: &[u8], vad: &[u8], para: Option<&[u8]>, threads: usize) -> Result<AsrModel, Error> {
         let load = || -> Result<tinyasr::Models, Error> {
             let mut m = tinyasr::Models::load(tinyasr::Files { asr, vad }).map_err(|e| Error::ModelNotReady(format!("{}: {e}", id.file())))?;
@@ -222,7 +226,7 @@ impl AsrModel {
 }
 
 /// Длина сегмента длинной записи, с: столько звука движок держит в f32 за раз.
-pub const SEGMENT_SEC: f32 = 300.0;
+pub const SEGMENT_SEC: f32 = 120.0;
 /// Последние столько секунд сегмента ищется самая длинная пауза для разреза.
 pub const SEARCH_SEC: f32 = 60.0;
 

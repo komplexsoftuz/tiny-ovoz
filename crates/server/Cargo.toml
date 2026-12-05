@@ -1,0 +1,33 @@
+[package]
+name = "tiny-ovoz-server"
+description = "tiny-ovoz: HTTP-сервис распознавания речи (uz / ru / en)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tiny-ovoz"
+path = "src/main.rs"
+
+[dependencies]
+tiny-ovoz-core = { path = "../core", features = ["openapi"] }
+tinyasr.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+reqwest.workspace = true
+utoipa.workspace = true
+num_cpus.workspace = true
+libc.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
