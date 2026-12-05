@@ -11,6 +11,7 @@ use tokio::sync::Semaphore;
 use crate::config::Settings;
 use crate::error::ApiError;
 use crate::jobs::Jobs;
+use crate::metrics::{Gauges, Metrics};
 
 pub struct AppState {
     pub settings: Settings,
@@ -23,7 +24,10 @@ pub struct AppState {
     in_flight: AtomicUsize,
     /// Сэмплов звука в памяти по всем запросам и задачам.
     audio_samples: AtomicU64,
+    /// Ждут воркера.
+    waiting: AtomicUsize,
     pub http: reqwest::Client,
+    pub metrics: Metrics,
 }
 
 impl AppState {
@@ -36,6 +40,8 @@ impl AppState {
             load_error: Mutex::new(None),
             in_flight: AtomicUsize::new(0),
             audio_samples: AtomicU64::new(0),
+            waiting: AtomicUsize::new(0),
+            metrics: Metrics::default(),
             http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().expect("reqwest client"),
         })
     }
@@ -76,6 +82,29 @@ impl AppState {
             return Err(ApiError::busy(format!("очередь полна: {max} запросов в работе")));
         }
         Ok(Slot { st: self.clone(), samples: 0 })
+    }
+
+    /// Разрешение воркера; пока ждём — учитываемся в длине очереди.
+    pub async fn worker(&self) -> Result<tokio::sync::OwnedSemaphorePermit, ApiError> {
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let p = self.workers.clone().acquire_owned().await;
+        self.waiting.fetch_sub(1, Ordering::SeqCst);
+        p.map_err(|e| ApiError::internal(e.to_string()))
+    }
+
+    pub fn gauges(&self) -> Gauges {
+        let (in_flight, audio_in_memory_sec) = self.load();
+        let (jobs_queued, jobs_running) = self.jobs.counts();
+        Gauges {
+            ready: self.engine.get().is_some(),
+            workers: self.settings.workers,
+            workers_busy: self.settings.workers.saturating_sub(self.workers.available_permits()),
+            queue_length: self.waiting.load(Ordering::SeqCst),
+            in_flight,
+            audio_in_memory_sec,
+            jobs_queued,
+            jobs_running,
+        }
     }
 
     /// (запросов в работе, звука в памяти, с).

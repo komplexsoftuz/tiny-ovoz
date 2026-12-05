@@ -50,3 +50,46 @@ jobs:
 
       - name: test
         run: cargo test --release
+
+  docker:
+    # приёмка упаковки на чистой машине: compose с пустым volume, затем --network none
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Образ (модели в volume)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: tiny-ovoz:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Образ с моделями внутри (bundled)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: bundled
+          load: true
+          tags: tiny-ovoz:bundled
+          cache-from: type=gha
+
+      - name: Запись для проверки
+        run: python3 -I scripts/fetch-fleurs.py 1 /tmp/fleurs
+
+      - name: docker compose up → расшифровка → --network none → расшифровка
+        run: scripts/docker-smoke.sh "$(ls /tmp/fleurs/ru/*.wav | head -1)"
+
+      - name: bundled без сети с первого старта
+        run: |
+          docker run -d --name b --network none -e API_TOKEN=t --read-only --tmpfs /tmp tiny-ovoz:bundled
+          for i in $(seq 60); do [ "$(docker inspect b --format '{{.State.Health.Status}}')" = healthy ] && break; sleep 2; done
+          docker exec -i b curl -fsS -H "Authorization: Bearer t" -F "file=@-;filename=a" -F words=false \
+            http://127.0.0.1:8080/v1/transcribe < "$(ls /tmp/fleurs/ru/*.wav | head -1)" | tee /tmp/out.json
+          python3 -I -c 'import json; assert json.load(open("/tmp/out.json"))["text"]'
+
+      - name: Размер образов
+        run: docker image ls tiny-ovoz

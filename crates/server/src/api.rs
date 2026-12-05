@@ -75,7 +75,7 @@ pub struct ModelsResponse {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "tiny-ovoz", description = "Локальное распознавание речи (uz / ru / en) на tinyasr. Авторизация: `Authorization: Bearer <API_TOKEN>`.", license(name = "GPL-3.0-or-later")),
-    paths(transcribe, job, models, healthz, readyz),
+    paths(transcribe, job, models, healthz, readyz, metrics),
     components(schemas(TranscribeForm, Transcript, tiny_ovoz_core::Word, JobAccepted, JobView, JobStatus, ErrorBody, ModelsResponse, ModelInfo)),
     modifiers(&BearerAuth),
 )]
@@ -137,7 +137,7 @@ pub async fn transcribe(State(st): State<Arc<AppState>>, Query(query): Query<Has
     let duration_sec = (pcm.duration_sec() * 100.0).round() / 100.0;
 
     if pcm.duration_sec() <= st.settings.sync_max_sec {
-        let permit = st.workers.clone().acquire_owned().await.map_err(|e| ApiError::internal(e.to_string()))?;
+        let permit = st.worker().await?;
         let e = engine.clone();
         let (mut tr, _) = tokio::task::spawn_blocking(move || {
             let r = e.transcribe_pcm(&pcm, &req, |_| {});
@@ -147,6 +147,7 @@ pub async fn transcribe(State(st): State<Arc<AppState>>, Query(query): Query<Has
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
         tr.processing_ms += decode_ms;
+        st.metrics.transcribed(tr.model, &tr.lang, tr.duration_sec, tr.processing_ms);
         tracing::info!(duration_sec = tr.duration_sec, lang = %tr.lang, model = tr.model, processing_ms = tr.processing_ms, "transcribed");
         drop(slot);
         return Ok(Json(tr).into_response());
@@ -176,7 +177,7 @@ async fn run_job(
     req: Request,
     decode_ms: u64,
 ) -> Result<Transcript, ErrorBody> {
-    let permit = st.workers.clone().acquire_owned().await.map_err(|e| ApiError::internal(e.to_string()).body)?;
+    let permit = st.worker().await.map_err(|e| e.body)?;
     st.jobs.running(id);
     let st2 = st.clone();
     let r = tokio::task::spawn_blocking(move || {
@@ -188,11 +189,13 @@ async fn run_job(
     match r {
         Ok(Ok((mut tr, _))) => {
             tr.processing_ms += decode_ms;
+            st.metrics.transcribed(tr.model, &tr.lang, tr.duration_sec, tr.processing_ms);
             tracing::info!(job_id = %id, duration_sec = tr.duration_sec, lang = %tr.lang, model = tr.model, processing_ms = tr.processing_ms, "job done");
             Ok(tr)
         }
         Ok(Err(e)) => {
             tracing::warn!(job_id = %id, error = e.code(), "job failed");
+            st.metrics.error(e.code());
             Err(ApiError::from(e).body)
         }
         Err(e) => Err(ApiError::internal(e.to_string()).body),
@@ -314,6 +317,12 @@ pub async fn healthz() -> &'static str {
 #[utoipa::path(get, path = "/readyz", responses((status = 200, description = "ready"), (status = 503, description = "`model_not_ready`", body = ErrorBody)))]
 pub async fn readyz(State(st): State<Arc<AppState>>) -> Result<&'static str, ApiError> {
     st.engine().map(|_| "ready")
+}
+
+/// Метрики Prometheus.
+#[utoipa::path(get, path = "/metrics", responses((status = 200, description = "Prometheus text format 0.0.4", content_type = "text/plain")))]
+pub async fn metrics(State(st): State<Arc<AppState>>) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")], st.metrics.render(&st.gauges()))
 }
 
 pub async fn openapi() -> Json<utoipa::openapi::OpenApi> {

@@ -1,0 +1,35 @@
+# Пример запуска. API_TOKEN — в .env рядом (или в окружении):  echo "API_TOKEN=$(openssl rand -hex 24)" > .env
+#   docker compose up -d --build
+#   curl -H "Authorization: Bearer $API_TOKEN" -F file=@voice.ogg http://127.0.0.1:8080/v1/transcribe
+services:
+  tiny-ovoz:
+    build: .
+    image: tiny-ovoz:latest
+    restart: unless-stopped
+    environment:
+      API_TOKEN: ${API_TOKEN:?задайте API_TOKEN в .env}
+      # пусто — значения по умолчанию (README)
+      WORKERS: ${WORKERS:-}
+      THREADS_PER_JOB: ${THREADS_PER_JOB:-}
+      DEFAULT_LANG: ${DEFAULT_LANG:-}
+      MAX_DURATION_SEC: ${MAX_DURATION_SEC:-}
+      PARAGRAPHS: ${PARAGRAPHS:-}
+    # сервис — только для внутренней сети: порт открыт на localhost хоста
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    volumes:
+      - models:/models
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+volumes:
+  models: {}
