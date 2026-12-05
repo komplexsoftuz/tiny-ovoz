@@ -85,9 +85,9 @@ jobs:
 
       - name: bundled без сети с первого старта
         run: |
-          docker run -d --name b --network none -e API_TOKEN=t --read-only --tmpfs /tmp tiny-ovoz:bundled
-          for i in $(seq 60); do [ "$(docker inspect b --format '{{.State.Health.Status}}')" = healthy ] && break; sleep 2; done
-          docker exec -i b curl -fsS -H "Authorization: Bearer t" -F "file=@-;filename=a" -F words=false \
+          docker run -d --name ovoz-bundled --network none -e API_TOKEN=t --read-only --tmpfs /tmp tiny-ovoz:bundled
+          for i in $(seq 60); do [ "$(docker inspect ovoz-bundled --format '{{.State.Health.Status}}')" = healthy ] && break; sleep 2; done
+          docker exec -i ovoz-bundled curl -fsS -H "Authorization: Bearer t" -F "file=@-;filename=a" -F words=false \
             http://127.0.0.1:8080/v1/transcribe < "$(ls /tmp/fleurs/ru/*.wav | head -1)" | tee /tmp/out.json
           python3 -I -c 'import json; assert json.load(open("/tmp/out.json"))["text"]'
 
