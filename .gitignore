@@ -1,0 +1,13 @@
+/target
+/models
+*.tzf
+*.tzf.gz
+*.onnx
+*.onnx.gz
+*.bin
+*.bin.gz
+*.tpar
+*.tpar.gz
+/testdata/private
+.env
+/docs/TZ.md

@@ -1,0 +1,14 @@
+tiny-ovoz — локальный ASR-сервис (uz / ru / en)
+Copyright (C) 2026 Komplex Soft
+
+Лицензия: GNU General Public License v3.0 or later (см. LICENSE).
+
+Сторонние компоненты и модели (в репозиторий не входят, скачиваются при сборке):
+
+- tinyasr — https://github.com/dkaraush/tinyasr (GPL-3.0-or-later), коммит fd5849b
+- tinylid — https://github.com/dkaraush/tinylid, коммит 5fea3f0
+- Модели tinyasr (uz.tzf, en-ru-uk.tzf, tinypar.tpar) — GPL-3.0-or-later;
+  обучены на данных YODAS v3 (CC BY 3.0)
+- Узбекская модель — подготовлена совместно с kotib.ai
+- Silero VAD — https://github.com/snakers4/silero-vad (MIT)
+- FFmpeg — вызывается отдельным процессом (LGPL/GPL, в зависимости от сборки дистрибутива)
