@@ -36,7 +36,8 @@ async fn not_ready_is_503() {
     let Some(s) = Server::start(Settings::default(), false).await else { return };
     let r = reqwest::get(s.url("/readyz")).await.unwrap();
     assert_eq!(r.status().as_u16(), 503);
-    let (st, v) = s.transcribe(clip("en"), &[]).await;
+    // отказ до чтения тела: сервис отвечает и закрывает соединение, большое тело клиент не допишет
+    let (st, v) = s.transcribe(b"x".to_vec(), &[]).await;
     assert_eq!((st, v["error"].as_str()), (503, Some("model_not_ready")));
     assert_eq!(s.get("/v1/models").await.1["ready"], false);
     // ошибка загрузки видна в /readyz
@@ -119,7 +120,7 @@ async fn error_codes() {
     // busy: все места заняты
     let Some(full) = Server::start(Settings { workers: 1, queue_max: 1, ..Settings::default() }, true).await else { return };
     let held = (full.st.admit().unwrap(), full.st.admit().unwrap());
-    check(full.transcribe(clip("en"), &[]).await, (429, "busy"));
+    check(full.transcribe(b"x".to_vec(), &[]).await, (429, "busy")); // отказ до чтения тела
     drop(held);
     assert_eq!(full.transcribe(clip("en"), &[]).await.0, 200);
 
