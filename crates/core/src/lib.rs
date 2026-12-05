@@ -141,6 +141,18 @@ pub struct Timings {
     pub asr_ms: u64,
 }
 
+/// Итог определения языка.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detected {
+    /// Язык, на котором распознавать.
+    pub lang: Lang,
+    /// Что слышал tinylid (код) и его вероятность.
+    pub detected: Option<String>,
+    pub confidence: Option<f32>,
+    /// tinylid не уверен: взят `DEFAULT_LANG`.
+    pub fallback: bool,
+}
+
 /// Загруженные модели; только для чтения, делятся между параллельными расшифровками.
 pub struct Engine {
     cfg: Config,
@@ -212,6 +224,25 @@ impl Engine {
         Ok(())
     }
 
+    /// Язык записи по tinylid и правилу выбора ([`lid::Verdict::choose`]): уверенно не uz / ru / en —
+    /// `unsupported_language`; не уверен — `DEFAULT_LANG`.
+    pub fn detect_language(&self, pcm: &Pcm) -> Result<Detected, Error> {
+        let lid = self.lid.as_ref().ok_or_else(|| Error::ModelNotReady("автоопределение языка выключено: tinylid не загружен".into()))?;
+        let allowed: Vec<&str> = Lang::ALL.iter().map(|l| l.code()).collect();
+        let v = lid.detect(pcm, &allowed, self.cfg.lid_window_sec, self.cfg.lid_min_confidence);
+        match v.choose() {
+            lid::Choice::Lang(code, p) => {
+                let lang = Lang::parse(&code).ok_or_else(|| Error::Internal(format!("tinylid вернул неразрешённый язык {code}")))?;
+                Ok(Detected { lang, detected: Some(code), confidence: Some(p), fallback: false })
+            }
+            lid::Choice::Other(_) => Err(Error::UnsupportedLanguage("речь не на uz / ru / en (по tinylid)".into())),
+            // язык по умолчанию; в ответе — что слышал tinylid
+            lid::Choice::Unsure => {
+                Ok(Detected { lang: self.cfg.default_lang, detected: v.lang.clone(), confidence: v.lang.as_ref().map(|_| v.confidence), fallback: true })
+            }
+        }
+    }
+
     /// Декодирование, определение языка и расшифровка. `progress(0..1)` — по ходу расшифровки.
     pub fn transcribe(&self, src: Source<'_>, req: &Request, progress: impl FnMut(f32)) -> Result<(Transcript, Timings), Error> {
         self.validate(req)?;
@@ -232,22 +263,10 @@ impl Engine {
         let (lang, detected, confidence) = match req.lang {
             Some(l) => (l, None, None),
             None => {
-                let lid = self.lid.as_ref().expect("validate");
                 let t = Instant::now();
-                let allowed: Vec<&str> = Lang::ALL.iter().map(|l| l.code()).collect();
-                let v = lid.detect(pcm, &allowed, self.cfg.lid_window_sec, self.cfg.lid_min_confidence);
+                let d = self.detect_language(pcm)?;
                 tm.lid_ms = t.elapsed().as_millis() as u64;
-                match v.choose() {
-                    lid::Choice::Lang(code, p) => {
-                        let lang = Lang::parse(&code).ok_or_else(|| Error::Internal(format!("tinylid вернул неразрешённый язык {code}")))?;
-                        (lang, Some(code), Some(p))
-                    }
-                    lid::Choice::Other(_) => {
-                        return Err(Error::UnsupportedLanguage("речь не на uz / ru / en (по tinylid)".into()));
-                    }
-                    // язык по умолчанию; в ответе — что слышал tinylid
-                    lid::Choice::Unsure => (self.cfg.default_lang, v.lang.clone(), v.lang.as_ref().map(|_| v.confidence)),
-                }
+                (d.lang, d.detected, d.confidence)
             }
         };
         let (id, code) = lang.route(req.uz_script);

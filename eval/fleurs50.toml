@@ -1,0 +1,19 @@
+# Пороги регрессии качества: набор fleurs50, beam 4; замер + 1 п. п. (WER, CER), − 2 п. п. (определение языка).
+# Пересчитать: tiny-ovoz-eval --manifest … --write-thresholds eval/fleurs50.toml --margin 1
+
+beam = 4
+lid_min_accuracy = 98.0
+
+[max_wer]
+en = 7.7
+ru = 8.0
+"uz/cyrl" = 11.6
+"uz/latn" = 12.0
+"uz/mixed" = 11.5
+
+[max_cer]
+en = 4.2
+ru = 3.3
+"uz/cyrl" = 3.5
+"uz/latn" = 3.7
+"uz/mixed" = 3.5

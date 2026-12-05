@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/server"]
+members = ["crates/core", "crates/cli", "crates/server", "crates/eval"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,6 +27,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 num_cpus = "1"
+toml = "0.9"
 
 [profile.release]
 opt-level = 3

@@ -120,6 +120,26 @@ scripts/bench.sh                        # RTF и память CLI
 API_TOKEN=... scripts/load.sh FILE N    # N одновременных запросов к запущенному сервису
 ```
 
+## Качество
+
+FLEURS (test), по 50 записей на язык, beam 4; узбекский распознаётся в каждой из трёх письменностей и сравнивается
+с латинским эталоном (кириллица переводится в латиницу). Подробности — [docs/stage-4.md](docs/stage-4.md).
+
+| | en | ru | uz latn | uz mixed | uz cyrl |
+|---|---|---|---|---|---|
+| WER, % | 6.7 | 7.0 | 11.0 | 10.5 | 10.6 |
+| CER, % | 3.2 | 2.3 | 2.7 | 2.5 | 2.5 |
+
+Определение языка: 150 из 150. Пороги регрессии — [eval/fleurs50.toml](eval/fleurs50.toml), проверяются в CI.
+
+```bash
+python3 -I scripts/fetch-fleurs.py 50 testdata/fleurs50
+cargo run --release -p tiny-ovoz-eval -- --manifest testdata/fleurs50/manifest.tsv --thresholds eval/fleurs50.toml
+```
+
+Свой набор: манифест TSV `путь<TAB>язык<TAB>эталон` (пути — от каталога манифеста), затем
+`--write-thresholds eval/<набор>.toml` один раз и `--thresholds eval/<набор>.toml` дальше.
+
 ## Лицензия
 
 GPL-3.0-or-later, см. [LICENSE](LICENSE). Атрибуция моделей и компонентов — в [NOTICE](NOTICE):
