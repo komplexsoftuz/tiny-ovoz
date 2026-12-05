@@ -62,8 +62,15 @@ impl From<MultipartError> for ApiError {
     }
 }
 
+/// Код ошибки в ответе: по нему middleware считает `tiny_ovoz_errors_total`.
+#[derive(Debug, Clone)]
+pub struct ErrorCode(pub String);
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(self.body)).into_response()
+        let code = ErrorCode(self.body.error.clone());
+        let mut r = (self.status, Json(self.body)).into_response();
+        r.extensions_mut().insert(code);
+        r
     }
 }

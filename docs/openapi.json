@@ -21,6 +21,21 @@
         }
       }
     },
+    "/metrics": {
+      "get": {
+        "tags": [],
+        "summary": "Метрики Prometheus.",
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "description": "Prometheus text format 0.0.4",
+            "content": {
+              "text/plain": {}
+            }
+          }
+        }
+      }
+    },
     "/readyz": {
       "get": {
         "tags": [],

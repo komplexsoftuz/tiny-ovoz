@@ -174,3 +174,33 @@ async fn long_audio_becomes_job_with_callback() {
     assert_eq!(got["result"]["text"], res["text"]);
     assert_eq!(s.st.load(), (0, 0.0), "место и звук освобождены");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn metrics_count_requests_errors_and_transcriptions() {
+    let Some(s) = Server::default().await else { return };
+    assert_eq!(s.transcribe(clip("ru"), &[("lang", "ru"), ("beam", "1")]).await.0, 200);
+    assert_eq!(s.transcribe(b"not audio".to_vec(), &[]).await.0, 400);
+    assert_eq!(s.get("/v1/jobs/00000000-0000-0000-0000-000000000000").await.0, 404);
+    // без токена, как /healthz
+    let r = reqwest::get(s.url("/metrics")).await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("text/plain; version=0.0.4"));
+    let t = r.text().await.unwrap();
+    for want in [
+        "tiny_ovoz_requests_total{route=\"/v1/transcribe\",status=\"200\"} 1",
+        "tiny_ovoz_requests_total{route=\"/v1/transcribe\",status=\"400\"} 1",
+        // шаблон маршрута, не id задачи
+        "tiny_ovoz_requests_total{route=\"/v1/jobs/{id}\",status=\"404\"} 1",
+        "tiny_ovoz_errors_total{code=\"bad_audio\"} 1",
+        "tiny_ovoz_errors_total{code=\"not_found\"} 1",
+        "tiny_ovoz_transcriptions_total{model=\"en-ru-uk\",lang=\"ru\"} 1",
+        "tiny_ovoz_rtf_count 1",
+        "tiny_ovoz_ready 1",
+        "tiny_ovoz_workers 2",
+        "tiny_ovoz_queue_length 0",
+        "tiny_ovoz_in_flight 0",
+    ] {
+        assert!(t.contains(want), "нет «{want}» в\n{t}");
+    }
+    assert!(!t.contains("00000000-0000"), "id задачи попал в метки");
+}

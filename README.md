@@ -7,9 +7,26 @@
 - Техническое задание — внутренний документ (в репозиторий не входит)
 - План работ: [PLAN.md](PLAN.md)
 
-Статус: этап 2 — HTTP-сервис ([отчёт](docs/stage-2.md)); этап 1 — [CLI-прототип](docs/stage-1.md). Следующий — Docker.
+Статус: этап 3 — Docker ([отчёт](docs/stage-3.md)); раньше — [HTTP-сервис](docs/stage-2.md),
+[CLI-прототип](docs/stage-1.md). Следующий — оценка качества на своих записях.
 
-## Быстрый старт
+## Запуск в Docker
+
+```bash
+echo "API_TOKEN=$(openssl rand -hex 24)" > .env
+docker compose up -d --build            # первый старт качает модели (~85 МБ) в volume и сверяет SHA-256
+docker compose ps                       # healthy — модели загружены
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" -F file=@voice.ogg http://127.0.0.1:8080/v1/transcribe
+```
+
+- Порт открыт только на `127.0.0.1` хоста: сервис — для внутренней сети.
+- После первого старта сеть не нужна: тот же volume работает в контейнере с `--network none`.
+- Образ с моделями внутри (сеть не нужна вовсе): `docker build --target bundled -t tiny-ovoz:bundled .`
+- Контейнер: пользователь без root, корневая ФС только для чтения, без capabilities, лимит памяти 1 ГБ.
+- Проверка упаковки: `scripts/docker-smoke.sh voice.wav` (compose с пустым volume → расшифровка → `--network none`
+  → расшифровка).
+
+## Сборка без Docker
 
 Нужны Rust ≥ 1.88 и ffmpeg.
 
@@ -31,6 +48,7 @@ target/release/tiny-ovoz-cli voice.ogg --lang uz --script latn  # или CLI, JS
 | GET | `/v1/jobs/{id}` | состояние задачи: `queued`, `running` + `progress`, `done` + `result`, `failed` + `error` |
 | GET | `/v1/models` | модели, их коды языков, настройки |
 | GET | `/healthz`, `/readyz` | процесс жив / модели загружены (без токена) |
+| GET | `/metrics` | метрики Prometheus (без токена) |
 
 Параметры `/v1/transcribe` — полями формы или в query:
 
@@ -88,7 +106,8 @@ curl -H "Authorization: Bearer $API_TOKEN" -F file=@voice.ogg -F uz_script=latn 
 | `PARAGRAPHS` | `true` | грузить tinypar (+~90 МБ) |
 | `LID_MIN_CONFIDENCE` | — | свой порог tinylid вместо порога по длине речи |
 | `CALLBACK_TIMEOUT_SEC` | 10 | |
-| `RUST_LOG`, `LOG_FORMAT` | `info`, текст | `LOG_FORMAT=json` — JSON-логи |
+| `RUST_LOG`, `LOG_FORMAT` | `info`, текст (в Docker — `json`) | |
+| `MODELS_FETCH` | `1` | Docker: при старте скачать недостающие модели и сверить SHA-256; `0` — не трогать |
 
 В логах — только id запроса, длительность, язык и время; аудио и текст не пишутся ни на диск, ни в логи.
 

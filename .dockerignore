@@ -1,0 +1,8 @@
+target
+models
+testdata
+docs
+.git
+.github
+*.md
+!README.md

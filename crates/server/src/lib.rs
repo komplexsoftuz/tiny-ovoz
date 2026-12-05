@@ -6,13 +6,14 @@ pub mod api;
 pub mod config;
 pub mod error;
 pub mod jobs;
+pub mod metrics;
 pub mod state;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
@@ -22,7 +23,7 @@ use tracing::Instrument;
 pub use config::Settings;
 pub use state::AppState;
 
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorCode};
 
 /// Арен glibc malloc. По умолчанию их до 8 × ядер: десятки потоков `spawn_blocking` держат каждый свою, и память
 /// дробится — RSS растёт с каждым раундом запросов (замер: 570 → 740 МБ за 8 раундов по 20 запросов, с 2 аренами —
@@ -56,8 +57,9 @@ pub fn router(st: Arc<AppState>) -> Router {
         .merge(v1)
         .route("/healthz", get(api::healthz))
         .route("/readyz", get(api::readyz))
+        .route("/metrics", get(api::metrics))
         .route("/v1/openapi.json", get(api::openapi))
-        .layer(middleware::from_fn(request_log))
+        .layer(middleware::from_fn_with_state(st.clone(), request_log))
         .with_state(st)
 }
 
@@ -91,8 +93,8 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// id запроса (свой `x-request-id` клиента, если разумный, иначе новый), строка лога по завершении.
-async fn request_log(req: Request, next: Next) -> Response {
+/// id запроса (свой `x-request-id` клиента, если разумный, иначе новый), строка лога и метрики по завершении.
+async fn request_log(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let id = req
         .headers()
         .get("x-request-id")
@@ -101,13 +103,19 @@ async fn request_log(req: Request, next: Next) -> Response {
         .map(str::to_string)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
+    // шаблон маршрута, не сам путь: id задач в метки не попадают
+    let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string()).unwrap_or_else(|| "other".into());
     let span = tracing::info_span!("request", request_id = %id);
     let t0 = Instant::now();
     let mut resp = next.run(req).instrument(span.clone()).await;
     let ms = t0.elapsed().as_millis() as u64;
+    st.metrics.request(&route, resp.status().as_u16());
+    if let Some(code) = resp.extensions().get::<ErrorCode>() {
+        st.metrics.error(&code.0);
+    }
     span.in_scope(|| {
-        // пробы здоровья не засоряют лог
-        if path == "/healthz" || path == "/readyz" {
+        // пробы здоровья и сбор метрик не засоряют лог
+        if path == "/healthz" || path == "/readyz" || path == "/metrics" {
             tracing::debug!(%method, path, status = resp.status().as_u16(), ms, "request");
         } else {
             tracing::info!(%method, path, status = resp.status().as_u16(), ms, "request");
