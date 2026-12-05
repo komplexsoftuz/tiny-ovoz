@@ -51,6 +51,50 @@ jobs:
       - name: test
         run: cargo test --release
 
+  quality:
+    # регрессия качества: WER / CER по языкам и письменностям, определение языка — против eval/fleurs50.toml
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Кеш моделей
+        uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('models.sha256') }}
+
+      - name: Модели (с проверкой SHA-256)
+        run: scripts/fetch-models.sh
+
+      - name: Кеш набора FLEURS (50 записей на язык)
+        uses: actions/cache@v6
+        with:
+          path: testdata/fleurs50
+          key: fleurs-50-${{ hashFiles('scripts/fetch-fleurs.py') }}
+
+      - name: Набор FLEURS
+        run: test -f testdata/fleurs50/manifest.tsv || python3 -I scripts/fetch-fleurs.py 50 testdata/fleurs50
+
+      - name: Оценка и сверка с порогами
+        run: |
+          cargo run --release --locked -p tiny-ovoz-eval -- --manifest testdata/fleurs50/manifest.tsv \
+            --thresholds eval/fleurs50.toml --json eval-report.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Отчёт с ответами по записям
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-report
+          path: eval-report.json
+          if-no-files-found: ignore
+
   docker:
     # приёмка упаковки на чистой машине: compose с пустым volume, затем --network none
     runs-on: ubuntu-24.04
