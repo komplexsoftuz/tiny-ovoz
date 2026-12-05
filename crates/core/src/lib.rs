@@ -114,6 +114,7 @@ pub const MAX_BEAM: usize = 8;
 
 /// Результат расшифровки (тело ответа API).
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Transcript {
     /// Код языка, на котором распознавали (`"uz-Latn"`, `"ru"`, ...).
     pub lang: String,
@@ -122,6 +123,8 @@ pub struct Transcript {
     pub lang_detected: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang_confidence: Option<f64>,
+    /// Модель: `uz` или `en-ru-uk`.
+    #[cfg_attr(feature = "openapi", schema(value_type = String))]
     pub model: &'static str,
     pub duration_sec: f64,
     pub processing_ms: u64,
